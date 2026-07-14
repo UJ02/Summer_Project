@@ -77,6 +77,7 @@ def main():
 
     # --- Import ACT policy code from the act repo ---
     sys.path.insert(0, os.path.abspath(args.act_dir))
+    sys.path.insert(0, os.path.join(os.path.abspath(args.act_dir), "detr"))
 
     # WORKAROUND: ACTPolicy's internal model builder (detr/main.py) calls its
     # own argparse.parse_args() directly against sys.argv, independent of our
