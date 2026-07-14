@@ -1,0 +1,18 @@
+{
+  "image": "sam2_pipeline_out\\video_60_Hold_a_small_block_with_the_gripper_and_\\cycle0_frames\\00085.jpg",
+  "frame_idx": 85,
+  "objects": [
+    {
+      "obj_id": 1,
+      "points": [
+        [
+          305.8741935483871,
+          103.52580645161288
+        ]
+      ],
+      "labels": [
+        1
+      ]
+    }
+  ]
+}

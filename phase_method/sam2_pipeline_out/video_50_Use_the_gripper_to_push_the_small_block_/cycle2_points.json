@@ -1,0 +1,18 @@
+{
+  "image": "sam2_pipeline_out\\video_50_Use_the_gripper_to_push_the_small_block_\\cycle2_frames\\00110.jpg",
+  "frame_idx": 110,
+  "objects": [
+    {
+      "obj_id": 1,
+      "points": [
+        [
+          261.2806451612903,
+          154.72580645161287
+        ]
+      ],
+      "labels": [
+        1
+      ]
+    }
+  ]
+}

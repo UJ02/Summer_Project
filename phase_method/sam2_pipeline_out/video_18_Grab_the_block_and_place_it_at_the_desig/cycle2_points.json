@@ -1,0 +1,18 @@
+{
+  "image": "sam2_pipeline_out\\video_18_Grab_the_block_and_place_it_at_the_desig\\cycle2_frames\\00164.jpg",
+  "frame_idx": 164,
+  "objects": [
+    {
+      "obj_id": 1,
+      "points": [
+        [
+          305.8741935483871,
+          138.20967741935482
+        ]
+      ],
+      "labels": [
+        1
+      ]
+    }
+  ]
+}

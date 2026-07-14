@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+env.bak/
+venv.bak/
+
+# Datasets and Large Files
+stacking_dataset/
+RH20T_cfg3/
+*.npy
+*.mp4
+*.hdf5
+*.pkl
+
+# PyTorch Checkpoints and Weights
+*.pth
+*.pt
+*.ckpt
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and Debug Outputs
+*.log
+*.png
+*.jpg
+scratch/

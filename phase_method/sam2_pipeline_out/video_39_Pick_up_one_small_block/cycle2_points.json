@@ -1,0 +1,18 @@
+{
+  "image": "sam2_pipeline_out\\video_39_Pick_up_one_small_block\\cycle2_frames\\00027.jpg",
+  "frame_idx": 27,
+  "objects": [
+    {
+      "obj_id": 1,
+      "points": [
+        [
+          361.20322580645166,
+          304.1967741935484
+        ]
+      ],
+      "labels": [
+        1
+      ]
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "image": "sam2_pipeline_out\\video_12_Place_the_block_on_the_scale\\cycle1_frames\\00137.jpg",
+  "frame_idx": 137,
+  "objects": [
+    {
+      "obj_id": 1,
+      "points": [
+        [
+          317.4354838709678,
+          127.47419354838706
+        ]
+      ],
+      "labels": [
+        1
+      ]
+    }
+  ]
+}
