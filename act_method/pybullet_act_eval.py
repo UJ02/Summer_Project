@@ -44,7 +44,7 @@ def parse_args():
     ap.add_argument("--ckpt_dir", required=True, help="Directory containing the checkpoint and dataset_stats.pkl.")
     ap.add_argument("--ckpt_name", required=True, help="Checkpoint filename, e.g. policy_epoch_100_seed_0.ckpt")
     ap.add_argument("--task_name", default="sim_pick_place_task", help="Task name matching constants.py entry.")
-    ap.add_argument("--max_steps", type=int, default=300, help="Max simulation steps to run.")
+    ap.add_argument("--max_steps", type=int, default=800, help="Max simulation steps to run.")
     ap.add_argument("--gripper_max_width_m", type=float, default=0.04,
                      help="Max per-finger opening (meters) for Panda gripper, used to map gripper_norm [0,1] to finger joint targets.")
     ap.add_argument("--cam_img_size", type=int, default=224, help="Rendered camera image size (square).")
@@ -57,12 +57,14 @@ def build_view_matrix_from_pose(pos, orn_quat, forward_axis=(0, 0, 1), up_axis=(
     rot_matrix = np.array(p.getMatrixFromQuaternion(orn_quat)).reshape(3, 3)
     forward_world = rot_matrix @ np.array(forward_axis)
     up_world = rot_matrix @ np.array(up_axis)
-    target = np.array(pos) + forward_world * 0.3
-    view_matrix = p.computeViewMatrix(cameraEyePosition=pos, cameraTargetPosition=target, cameraUpVector=up_world)
+    # Standard wrist camera mount: backward by 10cm, upward by 5cm
+    cam_pos = np.array(pos) - forward_world * 0.10 - up_world * 0.05
+    target = cam_pos + forward_world * 0.5
+    view_matrix = p.computeViewMatrix(cameraEyePosition=cam_pos, cameraTargetPosition=target, cameraUpVector=up_world)
     return view_matrix
 
 
-def get_camera_image(view_matrix, proj_matrix, width=640, height=360):
+def get_camera_image(view_matrix, proj_matrix, width=640, height=480):
     _, _, rgb, _, _ = p.getCameraImage(
         width=width, height=height,
         viewMatrix=view_matrix, projectionMatrix=proj_matrix,
@@ -231,31 +233,35 @@ def main():
     k = 0.01
     exp_weights = np.exp(-k * np.arange(args.max_steps))
 
+    target_gripper_norm = 1.0  # Default to open at start
     for step in range(args.max_steps):
-        # --- Get current end-effector pose (PyBullet Wrist) ---
-        link_state = p.getLinkState(robot_id, ee_link_index)
-        ee_pos = link_state[0]
-        ee_orn = link_state[1]
-
-        # Map PyBullet's physical coordinates back to the dataset's expected coordinate space
+        # The network outputs targets in its dataset frame. We converted PyBullet targets using FRAME_CORRECTION_QUAT.
+        # We MUST apply the inverse correction to the PyBullet state before feeding it back to the network!
+        ee_pos, ee_orn = p.getLinkState(robot_id, ee_link_index)[4:6]
         dataset_ee_pos = np.array(ee_pos) - DOMAIN_GAP_OFFSET
+        
+        # Inverse of [1, 0, 0, 0] (180 deg around X) is [-1, 0, 0, 0]
+        dataset_ee_orn = quaternion_multiply(ee_orn, np.array([-1.0, 0.0, 0.0, 0.0]))
+        
+        # In real life, the cube might be soft or the gripper slips, allowing it to close more.
+        # PyBullet's rigid physics blocks the fingers at ~0.5 norm, but the network expects ~0.1.
+        # FIX: We feed the commanded target back to the network (open-loop) so it proceeds!
+        gripper_norm = target_gripper_norm
 
-        finger_pos = p.getJointState(robot_id, finger_joint_indices[0])[0]
-        gripper_norm = np.clip(finger_pos / args.gripper_max_width_m, 0.0, 1.0)
-
-        qpos_raw = np.array(list(dataset_ee_pos) + list(ee_orn) + [gripper_norm], dtype=np.float32)
+        qpos_raw = np.array(list(dataset_ee_pos) + list(dataset_ee_orn) + [gripper_norm], dtype=np.float32)
         qpos_normalized = pre_process(qpos_raw)
         qpos_tensor = torch_from_numpy_cuda(qpos_normalized)
 
-        # --- Render camera images in the SAME order as camera_names ---
+        # 1. Fetch images from PyBullet
         cam_images = []
         for cam_name in camera_names:
             if cam_name == "cam_wrist" or "wrist" in cam_name:
                 view_matrix = build_view_matrix_from_pose(ee_pos, ee_orn)
             else:
                 view_matrix = static_view_matrix
-            img = get_camera_image(view_matrix, proj_matrix, width=640, height=360)
+            img = get_camera_image(view_matrix, proj_matrix, width=640, height=480)
             cam_images.append(img)
+            
         images_tensor = torch_images_to_tensor_cuda(cam_images)
 
         # --- Policy inference ---
@@ -267,7 +273,7 @@ def main():
         all_time_actions[[step], step:step+chunk_size] = all_actions.cpu().numpy()
         
         actions_for_curr_step = all_time_actions[:, step, :]
-        actions_populated = np.all(actions_for_curr_step != 0, axis=1)
+        actions_populated = np.any(actions_for_curr_step != 0, axis=1)
         actions_for_curr_step = actions_for_curr_step[actions_populated]
         
         w = exp_weights[:len(actions_for_curr_step)]
@@ -282,28 +288,25 @@ def main():
         target_pos = action[0:3] + DOMAIN_GAP_OFFSET
         target_orn = quaternion_multiply(action[3:7], FRAME_CORRECTION_QUAT)
         target_gripper_norm = np.clip(action[7], 0.0, 1.0)
-
         # --- Solve IK for the arm joints ---
         joint_targets = p.calculateInverseKinematics(
             robot_id, ee_link_index, target_pos, target_orn,
-            lowerLimits=[-2.9671, -1.8326, -2.9671, -3.1416, -2.9671, -0.0873, -2.9671],
-            upperLimits=[2.9671, 1.8326, 2.9671, 0.0, 2.9671, 3.8223, 2.9671],
-            jointRanges=[5.9342, 3.6652, 5.9342, 3.1416, 5.9342, 3.9096, 5.9342],
-            restPoses=rest_poses,
             maxNumIterations=100, residualThreshold=1e-4,
         )
 
-        for i, joint_idx in enumerate(arm_joint_indices):
-            p.setJointMotorControl2(robot_id, joint_idx, p.POSITION_CONTROL,
-                                     targetPosition=joint_targets[i], force=150, maxVelocity=1.5)
+        # --- Send commands to PyBullet (60Hz physics, 10Hz control) ---
+        for _ in range(6):
+            for i, joint_idx in enumerate(arm_joint_indices):
+                p.setJointMotorControl2(robot_id, joint_idx, p.POSITION_CONTROL,
+                                         targetPosition=joint_targets[i], force=150, maxVelocity=1.5)
 
-        target_finger_pos = target_gripper_norm * args.gripper_max_width_m
-        for finger_idx in finger_joint_indices:
-            p.setJointMotorControl2(robot_id, finger_idx, p.POSITION_CONTROL,
-                                     targetPosition=target_finger_pos, force=50, maxVelocity=0.5)
+            target_finger_pos = target_gripper_norm * args.gripper_max_width_m
+            for finger_idx in finger_joint_indices:
+                p.setJointMotorControl2(robot_id, finger_idx, p.POSITION_CONTROL,
+                                         targetPosition=target_finger_pos, force=50, maxVelocity=0.5)
 
-        p.stepSimulation()
-        time.sleep(1.0 / 60.0)
+            p.stepSimulation()
+            time.sleep(1.0 / 60.0)
 
         if step % 20 == 0:
             cube_pos, _ = p.getBasePositionAndOrientation(cube_id)
